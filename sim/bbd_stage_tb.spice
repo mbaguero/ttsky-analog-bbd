@@ -1,0 +1,85 @@
+* Single-stage BBD characterization testbench (sky130A, ngspice)
+*
+* Topology: Sangster single-NMOS bucket brigade. Stage k is an NMOS Mk
+* (drain = node Nk, source = node N(k-1), gate = phase clock) with the
+* storage cap Ck from that same clock line to Nk. Odd stages run on phi1,
+* even stages on phi2. While a stage's clock is high, Mk pulls the previous
+* node up to (Vclk - Vt) and takes the matching charge from Nk, so the
+* signal moves N(k-1) -> Nk once per half period (electrons move backward).
+*
+*                 phi2     phi1     phi2     phi1     phi2     phi1
+*   Vin -M0- N0 -M1- N1 -M2- N2 -M3- N3 -M4- N4 -M5- VAPWR
+*            |C0      |C1      |C2      |C3      |C4
+*           GND      phi1     phi2     phi1     phi2
+*
+* M0/C0 sample the input (N0 = Vin while phi2 is high). M5 terminates the
+* chain by resetting N4. The stage under test is M3/C3 (N2 -> N3), which has
+* a realistic neighbour on both sides.
+*
+* A node carries the signal in the non-overlap gap right after its own clock
+* falls: ideally V(Nk) = Vin there. While its clock is high it sits at
+* Vin + Vclk; once the next stage fires it is reset to about Vclk - Vt.
+* Usable input range: about 0.2 V .. Vclk - Vt (body effect included).
+*
+* Run with sim/run_stage.py (it fills in the PDK path and sweeps Vin).
+
+.param vclk   = 3.3       ; clock high level (VAPWR rail)
+.param tper   = 10u       ; clock period (100 kHz)
+.param tnov   = 0.5u      ; non-overlap gap
+.param tedge  = 20n       ; clock rise/fall
+.param vin    = 1.0       ; input level, swept by run_stage.py
+.param wmos   = 4         ; NMOS width  (um)
+.param lmos   = 1         ; NMOS length (um)
+.param csz    = 15.65     ; MIM cap side (um): 15.65 x 15.65 um ~ 0.50 pF in tt
+.param thalf  = {tper/2}
+.param tpw    = {thalf - tnov - tedge}
+
+.lib "PDK_LIB_PATH" tt
+
+* Supplies and clocks
+Vapwr vapwr 0 dc {vclk}
+Vin   vin   0 dc {vin}
+Vphi1 phi1  0 pulse(0 {vclk} {tnov/2}         {tedge} {tedge} {tpw} {tper})
+Vphi2 phi2  0 pulse(0 {vclk} {thalf + tnov/2} {tedge} {tedge} {tpw} {tper})
+
+* Input sampler
+X0 n0 phi2 vin 0 sky130_fd_pr__nfet_g5v0d10v5 w={wmos} l={lmos} nf=1
+XC0 n0 0 sky130_fd_pr__cap_mim_m3_1 w={csz} l={csz} mf=1
+
+* Bucket-brigade chain
+X1 n1 phi1 n0 0 sky130_fd_pr__nfet_g5v0d10v5 w={wmos} l={lmos} nf=1
+X2 n2 phi2 n1 0 sky130_fd_pr__nfet_g5v0d10v5 w={wmos} l={lmos} nf=1
+X3 n3 phi1 n2 0 sky130_fd_pr__nfet_g5v0d10v5 w={wmos} l={lmos} nf=1
+X4 n4 phi2 n3 0 sky130_fd_pr__nfet_g5v0d10v5 w={wmos} l={lmos} nf=1
+X5 vapwr phi1 n4 0 sky130_fd_pr__nfet_g5v0d10v5 w={wmos} l={lmos} nf=1
+
+XC1 n1 phi1 sky130_fd_pr__cap_mim_m3_1 w={csz} l={csz} mf=1
+XC2 n2 phi2 sky130_fd_pr__cap_mim_m3_1 w={csz} l={csz} mf=1
+XC3 n3 phi1 sky130_fd_pr__cap_mim_m3_1 w={csz} l={csz} mf=1
+XC4 n4 phi2 sky130_fd_pr__cap_mim_m3_1 w={csz} l={csz} mf=1
+
+* The storage nodes have no DC path at t=0; a tiny shunt keeps the
+* operating point solvable (1e14 ohm is far below any real leakage).
+.option rshunt=1e14
+.option method=gear reltol=1e-4
+
+.tran 5n 80u
+
+* Sample times, in clock period k0 (after start-up has settled).
+*  gap1 = k*T + T/2 : gap after phi1 falls   -> N1, N3 carry the signal
+*  gap2 = (k+1)*T   : gap after phi2 falls   -> N2 carries the signal
+*  end2 = end of phi2-high                   -> N1 reset level, N2 = Vin + Vclk
+.param k0   = 6
+.param tend2 = {k0*tper + thalf + tnov/2 + tpw}
+.meas tran v1_s  find v(n1) at={k0*tper + thalf}
+.meas tran v2_s  find v(n2) at={(k0+1)*tper}
+.meas tran v3_s  find v(n3) at={(k0+1)*tper + thalf}
+.meas tran v2_h  find v(n2) at={tend2}
+.meas tran v1_r  find v(n1) at={tend2}
+.meas tran v1_rf find v(n1) at={(k0+1)*tper}
+.meas tran vmax1 max v(n1) from={k0*tper} to={(k0+1)*tper}
+.meas tran vmax2 max v(n2) from={k0*tper} to={(k0+1)*tper}
+.meas tran vmax3 max v(n3) from={k0*tper} to={(k0+1)*tper}
+.meas tran vmin2 min v(n2) from={k0*tper} to={(k0+1)*tper}
+
+.end

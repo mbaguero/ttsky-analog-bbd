@@ -1,8 +1,10 @@
 ![](../../workflows/gds/badge.svg) ![](../../workflows/docs/badge.svg)
 
-# Tiny Tapeout Analog Project Template
+# Bucket-Brigade Delay Line (Tiny Tapeout, sky130, 2x2 analog tile, 3.3V)
 
 - [Read the documentation for project](docs/info.md)
+- [Local setup and simulation](docs/local_setup.md)
+- Single-stage BBD testbench: `sim/bbd_stage_tb.spice`, run with `python3 sim/run_stage.py`
 
 ## What is Tiny Tapeout?
 
